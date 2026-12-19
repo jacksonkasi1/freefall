@@ -318,11 +318,9 @@ class LiveAgent:
     async def start(self) -> None:
         await self.backend.connect(LIVE_PROMPT, TOOLS)
         self.metrics.started_t = self.s.clock.now()
-        self.loops = [
-            asyncio.create_task(self._events()),
-            asyncio.create_task(self._frames()),
-            asyncio.create_task(self._audio()),
-        ]
+        self.loops = [asyncio.create_task(self._events()), asyncio.create_task(self._audio())]
+        if getattr(self.backend, "vision", True):  # a voice-only backend (Deepgram) takes no frames
+            self.loops.append(asyncio.create_task(self._frames()))
 
     async def close(self) -> None:
         self.closed = True

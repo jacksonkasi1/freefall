@@ -6,6 +6,7 @@
   whisper-local[:<model>] a Whisper server on this Mac (whisper.cpp or faster-whisper),
                           loopback only: the audio never leaves the machine (README: Voice that stays on your Mac)
   openai-compatible:<model> a local or self-hosted server; the key is optional
+  deepgram:<model>        Deepgram /v1/listen (e.g. nova-3); DEEPGRAM_API_KEY
   deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s per request;
                           only when DeepSeek is the model, see cli.serve_notes)
   parakeet:v3, canary:180m-flash, whisper:small, whisper:turbo
@@ -79,7 +80,7 @@ def language_name(code: str | None) -> str:
     return LANGUAGES.get(base, base)
 
 
-VENDOR_LABELS = {"openai": "OpenAI", "groq": "Groq", "deepseek": "DeepSeek", "gemini": "Gemini"}
+VENDOR_LABELS = {"openai": "OpenAI", "groq": "Groq", "deepseek": "DeepSeek", "gemini": "Gemini", "deepgram": "Deepgram"}
 
 
 class MissingSTTKey(RuntimeError):
@@ -214,6 +215,50 @@ class GeminiTranscription:
             if part.get("text") and not part.get("thought")
         ]
         return "".join(parts).strip()
+
+
+class DeepgramTranscription:
+    """Deepgram pre-recorded speech-to-text: the WAV is the request body."""
+
+    def __init__(self, model: str, api_key: str | None, base_url: str, language: str = ""):
+        self.model = model or "nova-3"
+        self.name = f"deepgram:{self.model}"
+        self._key = api_key
+        self.base_url = base_url
+        self.language = normalize_language(language)
+        self.last_ms = 0.0
+
+    @property
+    def key_missing(self) -> bool:
+        return not self._key
+
+    def params(self) -> dict[str, str]:
+        p = {"model": self.model, "smart_format": "true"}
+        if self.language:
+            p["language"] = self.language
+        else:
+            p["detect_language"] = "true"
+        return p
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        if self.key_missing:
+            raise MissingSTTKey(self.name)
+        t0 = time.perf_counter()
+        resp = await client(self.base_url).post(
+            f"{self.base_url}/listen",
+            params=self.params(),
+            headers={"authorization": f"Token {self._key}", "content-type": "audio/wav"},
+            content=pcm_to_wav(pcm, rate),
+            timeout=httpx.Timeout(30.0),
+        )
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        if resp.status_code >= 400:
+            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        try:
+            chan = resp.json()["results"]["channels"][0]["alternatives"][0]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return ""
+        return (chan.get("transcript") or "").strip()
 
 
 class LocalURLError(ValueError):
@@ -427,6 +472,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return LocalWhisper(model, config.base_url_unchecked(LOCAL_VENDOR), language)
     if vendor in {"openai", "groq", "openai-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor, language)
+    if vendor == "deepgram":
+        return DeepgramTranscription(model, config.api_key("deepgram"), config.base_url("deepgram"), language)
     if vendor == "deepseek":
         return DeepSeekTranscription(config.api_key("deepseek"), config.base_url("deepseek"))
     if is_local(spec):

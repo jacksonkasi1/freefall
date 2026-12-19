@@ -242,7 +242,7 @@ public final class ClientSession {
     /// Swap the voice (Settings > Voice changed): stops the old one first.
     public func setSpeech(_ settings: SpeechSettings?, key: () -> String?) {
         speaker?.stop()
-        speaker = settings.flatMap { Speech.make($0, openAIKey: key) }
+        speaker = settings.flatMap { Speech.make($0, openAIKey: key, deepgramKey: { KeychainStore.read(account: BrainLaunch.deepgramKey) }) }
         if let cloud = speaker as? OpenAISpeech {
             cloud.onError = { [weak self] m in DispatchQueue.main.async { self?.events.log(m) } }
         }

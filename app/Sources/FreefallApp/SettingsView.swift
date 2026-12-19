@@ -389,6 +389,18 @@ struct SettingsView: View {
                 Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Freefall starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            Section(header: FormHeader("Cloud voice")) {
+                Picker("Speech to text", selection: $state.cloudSTT) {
+                    Text("OpenAI (default)").tag("")
+                    Text("Deepgram Nova-3").tag(BrainLaunch.deepgramSTT)
+                }
+                Picker("Live model", selection: $state.liveProvider) {
+                    Text("Gemini Live").tag(LiveProviders.appDefault)
+                    Text("Deepgram Voice Agent (hears, cannot see the screen)").tag(LiveProviders.deepgram)
+                }
+                Text("Deepgram uses one key (Settings > Models > DEEPGRAM_API_KEY) for listening, the Live voice agent and spoken replies. Your voice goes to Deepgram when you pick it. Applies to the brain Freefall starts.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
             SpeechRecognitionSection(state: state)
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {
@@ -401,6 +413,7 @@ struct SettingsView: View {
                 Picker("Voice engine", selection: $state.voiceEngine) {
                     Text("On this Mac").tag(SpeechSettings.Engine.system)
                     Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
+                    Text("Deepgram Aura 2 (cloud)").tag(SpeechSettings.Engine.deepgram)
                 }
                 .disabled(!state.voiceOn)
                 .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
@@ -408,6 +421,10 @@ struct SettingsView: View {
                     Text("Default").tag("")
                     if state.voiceEngine == .system {
                         ForEach(SystemSpeech.voices, id: \.id) { v in Text(v.name).tag(v.id) }
+                    } else if state.voiceEngine == .deepgram {
+                        ForEach(SpeechSettings.deepgramVoices, id: \.self) {
+                            Text($0.replacingOccurrences(of: "aura-2-", with: "").replacingOccurrences(of: "-en", with: "").capitalized).tag($0)
+                        }
                     } else {
                         ForEach(SpeechSettings.cloudVoices, id: \.self) { Text($0.capitalized).tag($0) }
                     }
@@ -429,6 +446,10 @@ struct SettingsView: View {
                 .disabled(!state.voiceOn)
                 Text(state.voiceEngine == .system
                      ? "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
+                     : state.voiceEngine == .deepgram
+                     ? (KeychainStore.has(account: BrainLaunch.deepgramKey)
+                        ? "Each reply's text goes to Deepgram with your Deepgram key and plays as it streams. The talk keys or Esc stop it at once."
+                        : "Needs a Deepgram key (Settings > Models). Until then replies are spoken on this Mac.")
                      : (KeychainStore.has(account: "OPENAI_API_KEY")
                         ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
                         : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."))

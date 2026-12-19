@@ -286,7 +286,8 @@ final class AppState: ObservableObject {
         testVoice?.stop()
         var s = speechSettings
         s.enabled = true
-        testVoice = Speech.make(s, openAIKey: { KeychainStore.read(account: "OPENAI_API_KEY") })
+        testVoice = Speech.make(s, openAIKey: { KeychainStore.read(account: "OPENAI_API_KEY") },
+                                deepgramKey: { KeychainStore.read(account: BrainLaunch.deepgramKey) })
         testVoice?.speak(text)
     }
 
@@ -345,6 +346,10 @@ final class AppState: ObservableObject {
             if !speechModel.isEmpty && live { endLive(notify: true) }
             brainSettingsChanged()
         }
+    }
+    /// Hosted speech-to-text: "" = the brain's default (OpenAI), or BrainLaunch.deepgramSTT.
+    @Published var cloudSTT: String {
+        didSet { guard cloudSTT != oldValue else { return }; defaults.set(cloudSTT, forKey: "cloudSTT"); brainSettingsChanged() }
     }
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
@@ -507,6 +512,17 @@ final class AppState: ObservableObject {
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        // First launch with Deepgram support: Deepgram for speech-to-text, spoken replies (Aura 2) and Live,
+        // when its key is saved. Applied once; the user's later choices in Settings > Voice stick.
+        if !d.bool(forKey: "deepgramDefaultsApplied") && KeychainStore.has(account: BrainLaunch.deepgramKey) {
+            d.set(true, forKey: "deepgramDefaultsApplied")
+            d.set(BrainLaunch.deepgramSTT, forKey: "cloudSTT")
+            d.set(LiveProviders.deepgram, forKey: "liveProvider")
+            d.set(true, forKey: "voiceOn")
+            d.set(SpeechSettings.Engine.deepgram.rawValue, forKey: "voiceEngine")
+            d.set("", forKey: "voiceName")
+        }
+        cloudSTT = d.string(forKey: "cloudSTT") ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
@@ -550,7 +566,11 @@ final class AppState: ObservableObject {
     /// The voice is set to stay on this Mac: the Whisper server or a speech
     /// model downloaded in Settings > Voice. Live, which streams the mic, stays off.
     var voiceKeptLocal: Bool { voiceLocal || !speechModel.isEmpty }
-    var brainArguments: [String] { BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments }
+    var brainArguments: [String] {
+        // Deepgram speech-to-text only with its key saved: the brain would refuse every utterance without one.
+        let cloud = KeychainStore.has(account: BrainLaunch.deepgramKey) ? cloudSTT : ""
+        return BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel, cloud: cloud).serveArguments
+    }
 
     /// What the connected brain says about its speech-to-text
     /// (`session.created.voice_local`); nil before it says so or for an older brain.
@@ -683,7 +703,8 @@ final class AppState: ObservableObject {
     /// of that process only: the selected provider's, the Live model's, and
     /// OpenAI's (speech-to-text, safety checker). Read only for our own brain.
     var keyAccountsForBrain: [String] {
-        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
+        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider),
+                                     deepgramSTT: cloudSTT == BrainLaunch.deepgramSTT)
     }
 
     /// What to say when the app uses a brain it did not start.

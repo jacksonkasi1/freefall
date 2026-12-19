@@ -60,20 +60,27 @@ public enum BrainLaunch {
     ]
 
     /// Every Keychain account the app can store (Settings > Models > API keys).
-    public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
+    public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) + [deepgramKey] }
+
+    /// Deepgram: speech-to-text, the Live voice agent and spoken replies (one key for all three).
+    public static let deepgramKey = "DEEPGRAM_API_KEY"
+    /// The cloud speech-to-text spec when Deepgram is picked (its best general model).
+    public static let deepgramSTT = "deepgram:nova-3"
 
     /// The accounts handed to the brain the app starts: the selected
     /// provider's key, the Live model's key, and the OpenAI key, which the
     /// brain uses for push-to-talk speech-to-text and the safety checker (it
     /// falls back to an offline checker without one). Other saved keys stay
     /// in the Keychain.
-    public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
+    public static func brainKeyAccounts(provider name: String, liveProvider: String, deepgramSTT: Bool = false) -> [String] {
         let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
         let liveKey = ["gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY",
                        "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
-                       "openai": "OPENAI_API_KEY"][liveVendor]
+                       "openai": "OPENAI_API_KEY", "deepgram": deepgramKey][liveVendor]
         var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY"].compactMap({ $0 }) where !out.contains(a) {
+        // Deepgram's key goes to the brain only when Live or speech-to-text uses Deepgram.
+        let extra = deepgramSTT ? deepgramKey : nil
+        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY", extra].compactMap({ $0 }) where !out.contains(a) {
             out.append(a)
         }
         return out
@@ -363,10 +370,13 @@ public enum BrainLaunch {
         /// A speech model the brain runs on this Mac (LocalSpeechModel id),
         /// "" = none. When set it is the speech-to-text, whatever `local` says.
         public var model: String
-        public init(local: Bool = false, language: String = "", model: String = "") {
+        /// A hosted speech-to-text spec for the brain (`deepgram:nova-3`), "" = the brain's default.
+        public var cloud: String
+        public init(local: Bool = false, language: String = "", model: String = "", cloud: String = "") {
             self.local = local
             self.language = language
             self.model = model
+            self.cloud = cloud
         }
 
         public static let localSTT = "whisper-local"
@@ -387,6 +397,8 @@ public enum BrainLaunch {
                 out += ["--stt", m.id]  // a speech model the brain runs itself
             } else if local {
                 out += ["--stt", Self.localSTT]
+            } else if cloud == BrainLaunch.deepgramSTT {
+                out += ["--stt", cloud]  // only the one spec the app offers can pass
             }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
                 out += ["--stt-language", language]

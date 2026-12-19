@@ -21,6 +21,7 @@ public struct SpeechSettings: Equatable, Sendable {
     public enum Engine: String, CaseIterable, Sendable {
         case system  // on-device, default
         case openai  // cloud, optional
+        case deepgram  // cloud, Aura 2 (needs a Deepgram key)
     }
 
     /// Spoken replies are opt-in: off unless the user turned them on.
@@ -39,15 +40,23 @@ public struct SpeechSettings: Equatable, Sendable {
         self.rate = rate
     }
 
+    /// Deepgram Aura 2 voices; the first is the default.
+    public static let deepgramVoices = ["aura-2-thalia-en", "aura-2-andromeda-en", "aura-2-helena-en", "aura-2-apollo-en",
+                                        "aura-2-arcas-en", "aura-2-orion-en", "aura-2-zeus-en"]
     public static let cloudVoices = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"]
 }
 
 public enum Speech {
     /// The engine for these settings, or nil when voice is off. The cloud
     /// voice needs an OpenAI key; without one the on-device voice speaks.
-    public static func make(_ s: SpeechSettings, openAIKey: () -> String?) -> SpeechEngine? {
+    public static func make(_ s: SpeechSettings, openAIKey: () -> String?,
+                            deepgramKey: () -> String? = { nil }) -> SpeechEngine? {
         guard s.enabled else { return nil }
         let local = SystemSpeech(voice: s.engine == .system ? s.voice : nil, rate: s.rate)
+        if s.engine == .deepgram, let key = deepgramKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            let voice = s.voice.flatMap { SpeechSettings.deepgramVoices.contains($0) ? $0 : nil } ?? SpeechSettings.deepgramVoices[0]
+            return DeepgramSpeech(key: key, voice: voice, rate: s.rate, fallback: local)
+        }
         if s.engine == .openai, let key = openAIKey()?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             let voice = s.voice.flatMap { SpeechSettings.cloudVoices.contains($0) ? $0 : nil } ?? "alloy"
             return OpenAISpeech(key: key, voice: voice, rate: s.rate, fallback: local)
@@ -106,8 +115,8 @@ public protocol PCMSink: AnyObject {
 
 extension VoicePlayer: PCMSink {}
 
-public final class OpenAISpeech: SpeechEngine {
-    public let name = "openai"
+public class OpenAISpeech: SpeechEngine {
+    public var name: String { "openai" }
     public static let endpoint = URL(string: "https://api.openai.com/v1/audio/speech")!
     public static let model = "gpt-4o-mini-tts"
     /// 100 ms of PCM16 at 24 kHz: the first chunk played, and each after it.
@@ -141,7 +150,9 @@ public final class OpenAISpeech: SpeechEngine {
         self.fetch = fetch
     }
 
-    public func request(for text: String) -> URLRequest {
+    public func request(for text: String) -> URLRequest { makeRequest(text) }
+
+    func makeRequest(_ text: String) -> URLRequest {
         var r = URLRequest(url: Self.endpoint)
         r.httpMethod = "POST"
         r.timeoutInterval = 20
@@ -252,5 +263,26 @@ public final class OpenAISpeech: SpeechEngine {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+}
+
+// MARK: - Cloud (Deepgram Aura 2), streamed
+
+/// Deepgram text-to-speech: the same streaming path as OpenAI's, 24 kHz PCM16 mono.
+public final class DeepgramSpeech: OpenAISpeech {
+    public override var name: String { "deepgram" }
+    public static let speakURL = URL(string: "https://api.deepgram.com/v1/speak")!
+
+    override func makeRequest(_ text: String) -> URLRequest {
+        var c = URLComponents(url: Self.speakURL, resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "model", value: voice), URLQueryItem(name: "encoding", value: "linear16"),
+                        URLQueryItem(name: "sample_rate", value: "24000"), URLQueryItem(name: "container", value: "none")]
+        var r = URLRequest(url: c.url!)
+        r.httpMethod = "POST"
+        r.timeoutInterval = 20
+        r.setValue("Token \(key)", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text], options: [.sortedKeys])
+        return r
     }
 }
