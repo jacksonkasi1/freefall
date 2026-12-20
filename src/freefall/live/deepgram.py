@@ -46,7 +46,13 @@ SETTINGS_TIMEOUT_S = 10.0
 
 BLIND_NOTE = """
 
-You hear the user but you CANNOT see their screen: no video reaches you. Never claim to see anything. To learn what is on screen use find(target) and check(question); to act use act(lines) with @"target" descriptions, which Freefall locates on the real screen. Speak in one short sentence at a time, because your words are read aloud."""
+You hear the user but you CANNOT see their screen: no video reaches you. Never claim to see anything. To learn what is on screen use find(target) and check(question); to act use act(lines) with @"target" descriptions, which Freefall locates on the real screen.
+
+How to work:
+- Do the task yourself with tools. Never ask the user to click, type or press anything for you, and never say what you are about to do: call the tool, then report the result in one short sentence.
+- Prefer keyboard shortcuts, they need no target: to open a site in a browser use act with press cmd+l, type "example.com", press enter. To switch app use the app's name with open or cmd+tab.
+- A line that comes back "denied ... (not confirmed)" means a confirmation appeared on the user's screen and was not approved yet. Say once, in a few words, "Please confirm on screen", then wait for them; do not repeat the line or ask again.
+- Your words are read aloud: one short sentence at a time, no lists, no thinking out loud."""
 
 
 def think_provider(model: str) -> dict[str, Any]:
