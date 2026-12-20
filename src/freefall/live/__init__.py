@@ -58,6 +58,8 @@ def make_backend(spec: str | None, config, **kw) -> LiveBackend:
 # another company: the app named this one to the user before Live started.
 FALLBACKS: dict[tuple[str, str], tuple[str, ...]] = {
     ("gemini", "gemini-live-1"): ("gemini-live:gemini-4-live",),
+    # Claude on the user's Anthropic key can be refused by Deepgram: use its managed model.
+    ("deepgram", "agent"): ("deepgram:gpt-4.1-mini",),
     ("interactions", "gemini-live-duplex-1"): ("gemini-live:gemini-live-1", "gemini-live:gemini-4-live"),
 }
 

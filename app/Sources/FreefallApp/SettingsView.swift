@@ -398,7 +398,7 @@ struct SettingsView: View {
                     Text("Gemini Live").tag(LiveProviders.appDefault)
                     Text("Deepgram Voice Agent (hears, cannot see the screen)").tag(LiveProviders.deepgram)
                 }
-                Text("Deepgram uses one key (Settings > Models > DEEPGRAM_API_KEY) for listening, the Live voice agent and spoken replies. Your voice goes to Deepgram when you pick it. Applies to the brain Freefall starts.")
+                Text("Deepgram uses one key (Settings > Models > DEEPGRAM_API_KEY) for listening, the Live voice agent and spoken replies. With an Anthropic key saved, the Live agent thinks with Claude Sonnet 5.5 and Deepgram calls Anthropic with that key from its servers; without one it uses Deepgram's GPT. Your voice goes to Deepgram when you pick it. Applies to the brain Freefall starts.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             SpeechRecognitionSection(state: state)

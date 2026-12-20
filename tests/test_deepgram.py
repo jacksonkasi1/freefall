@@ -120,3 +120,25 @@ def test_tool_result_and_audio_gate():
     sent = asyncio.run(go())
     assert json.loads(sent[0]) == {"type": "FunctionCallResponse", "id": "c1", "name": "act", "content": '{"ok": true}'}
     assert isinstance(sent[1], bytes) and len(sent) == 2
+
+
+def test_claude_uses_users_anthropic_key(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_TEST_KEY", "k")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    b = make_backend("deepgram:agent", cfg())
+    assert b.think_model == "claude-sonnet-5-5"
+    think = b.settings("S", TOOLS)["agent"]["think"]
+    assert think["provider"] == {"type": "anthropic", "model": "claude-sonnet-5-5"}
+    assert think["endpoint"]["url"].startswith("https://api.anthropic.com/")
+    assert think["endpoint"]["headers"]["x-api-key"] == "sk-ant-test"
+    gpt = make_backend("deepgram:gpt-4.1-mini", cfg())
+    assert "endpoint" not in gpt.settings("S", TOOLS)["agent"]["think"]
+
+
+def test_no_anthropic_key_keeps_managed_gpt(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_TEST_KEY", "k")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("CLAUDE_API_KEY", raising=False)
+    b = make_backend("deepgram:agent", cfg())
+    assert b.think_model == "gpt-4.1-mini"
+    assert "endpoint" not in b.settings("S", TOOLS)["agent"]["think"]

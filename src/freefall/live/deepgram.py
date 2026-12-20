@@ -38,6 +38,7 @@ from .base import LiveEvent
 
 DEFAULT_URL = "wss://agent.deepgram.com/v1/agent/converse"
 DEFAULT_THINK = "gpt-4.1-mini"
+DEFAULT_CLAUDE = "claude-sonnet-5-5"
 DEFAULT_VOICE = "aura-2-thalia-en"
 LISTEN_MODEL = "nova-3"
 RATE = 24_000  # same as the client's mic and speaker rate: no resampling
@@ -53,6 +54,17 @@ How to work:
 - Prefer keyboard shortcuts, they need no target: to open a site in a browser use act with press cmd+l, type "example.com", press enter. To switch app use the app's name with open or cmd+tab.
 - A line that comes back "denied ... (not confirmed)" means a confirmation appeared on the user's screen and was not approved yet. Say once, in a few words, "Please confirm on screen", then wait for them; do not repeat the line or ask again.
 - Your words are read aloud: one short sentence at a time, no lists, no thinking out loud."""
+
+
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+
+
+def think_endpoint(model: str, anthropic_key: str | None) -> dict[str, Any] | None:
+    """Deepgram's managed Claude models are old; a newer Claude runs on the user's own Anthropic key,
+    which Deepgram calls from its servers (the key goes to Deepgram in this one case)."""
+    if model.lower().startswith("claude") and anthropic_key:
+        return {"url": ANTHROPIC_URL, "headers": {"x-api-key": anthropic_key, "anthropic-version": "2023-06-01"}}
+    return None
 
 
 def think_provider(model: str) -> dict[str, Any]:
@@ -91,6 +103,7 @@ class DeepgramAgentBackend:
         api_key: str | None,
         url: str = DEFAULT_URL,
         language: str = "",
+        anthropic_key: str | None = None,
     ):
         if not api_key:
             raise ProviderError("no deepgram API key")
@@ -100,6 +113,7 @@ class DeepgramAgentBackend:
         self._key = api_key
         self.url = url
         self.language = language or "multi"
+        self._anthropic_key = anthropic_key
         self._ws = None
         self._cm = None
         self._lock = asyncio.Lock()
@@ -121,6 +135,7 @@ class DeepgramAgentBackend:
                 "listen": {"provider": {"type": "deepgram", "model": LISTEN_MODEL, "language": self.language}},
                 "think": {
                     "provider": think_provider(self.think_model),
+                    **({"endpoint": ep} if (ep := think_endpoint(self.think_model, self._anthropic_key)) else {}),
                     "prompt": system + BLIND_NOTE,
                     "functions": [
                         {"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools
@@ -261,8 +276,14 @@ class DeepgramAgentBackend:
 
 
 def create(model: str, config, **kw) -> DeepgramAgentBackend:
+    anthropic = config.api_key("anthropic")
+    if anthropic and (model or "agent").split("@")[0].strip() in ("", "agent"):
+        # `deepgram:agent` thinks with Claude on the user's own Anthropic key when one is set; without it,
+        # with Deepgram's managed GPT. `deepgram:gpt-4.1-mini` picks GPT either way.
+        model = f"{DEFAULT_CLAUDE}@{model.partition('@')[2]}" if "@" in (model or "") else DEFAULT_CLAUDE
     return DeepgramAgentBackend(
         model,
         api_key=config.api_key("deepgram"),
         language=getattr(config, "stt_language", "") or "",
+        anthropic_key=config.api_key("anthropic"),
     )
